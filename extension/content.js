@@ -184,16 +184,18 @@
       const w = ((x2 - x1) / data.w) * crop.w, h = ((y2 - y1) / data.h) * crop.h;
       box.style.left = left * 100 + "%";
       box.style.top = top * 100 + "%";
-      box.style.width = w * 100 + "%";
+      box.style.minWidth = w * 100 + "%";
       box.style.minHeight = h * 100 + "%";
       // letter height as a fraction of the image height; turned into px on layout
       box.dataset.size = ((b.size / data.h) * crop.h).toString();
       box.dataset.width = w.toString();
       box.dataset.longest = b.lines.reduce((x, y) => (y.length > x.length ? y : x), "");
-      const text = document.createElement("span");
-      text.className = "noi-chu-text";
-      text.textContent = joinLines(b.lines);
-      box.append(text);
+      for (const line of b.lines) {
+        const text = document.createElement("span");
+        text.className = "noi-chu-text";
+        text.textContent = line;
+        box.append(text);
+      }
       layer.append(box);
     }
     it.layer = layer;
@@ -201,7 +203,7 @@
     place(img);
   }
 
-  // One sentence per bubble, so copying and dictionary lookups see whole phrases.
+  // Lines are shown as drawn, but copied as one sentence.
   function joinLines(lines) {
     return lines.reduce((out, line) => {
       if (!out) return line;
@@ -232,12 +234,12 @@
   // As tall as the lettering, but no wider than it, so lines break where the art does.
   const ruler = document.createElement("canvas").getContext("2d");
   function fontSize(box, r) {
-    const byHeight = box.dataset.size * r.height * 0.95;
+    const byHeight = box.dataset.size * r.height * 0.85;
     const style = getComputedStyle(box);
     ruler.font = `${style.fontWeight} 100px ${style.fontFamily}`;
     const at100 = ruler.measureText(box.dataset.longest).width;
-    const room = box.dataset.width * r.width - parseFloat(style.paddingLeft) * 2;
-    return at100 ? Math.min(byHeight, (room / at100) * 100 * 0.97) : byHeight;
+    const room = box.dataset.width * r.width;
+    return at100 ? Math.min(byHeight, (room / at100) * 100) : byHeight;
   }
 
     let frame = 0;
@@ -271,6 +273,14 @@
   }
   document.addEventListener("selectionchange", onSelection);
 
+  function onCopy(e) {
+    const sel = getSelection();
+    if (!sel.rangeCount || !root.contains(sel.getRangeAt(0).commonAncestorContainer)) return;
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", joinLines(String(sel).split(/\s*\n\s*/).filter(Boolean)));
+  }
+  document.addEventListener("copy", onCopy, true);
+
   // ---- watching the page -----------------------------------------------------
 
   const mo = new MutationObserver((muts) => {
@@ -299,6 +309,7 @@
     removeEventListener("scroll", schedule, { capture: true });
     removeEventListener("resize", schedule);
     document.removeEventListener("selectionchange", onSelection);
+    document.removeEventListener("copy", onCopy, true);
     root.remove();
     items.clear();
     queue.length = 0;
