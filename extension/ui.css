@@ -1,0 +1,50 @@
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 13px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: #000;
+  background: #fff;
+}
+
+a, button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+a:hover, button:hover { text-decoration-thickness: 2px; }
+button:disabled { color: #999; cursor: default; text-decoration: none; }
+
+input[type="text"] {
+  font: inherit;
+  border: 0;
+  border-bottom: 1px solid #000;
+  padding: 2px 0;
+  outline: none;
+  background: transparent;
+}
+
+.muted { color: #666; }
+
+/* popup */
+
+.popup { width: 260px; padding: 14px 16px; }
+.popup .host { font-weight: 700; word-break: break-all; }
+.popup .row { display: flex; gap: 16px; margin-top: 12px; }
+.popup .helper { margin-top: 12px; padding-top: 10px; border-top: 1px solid #000; }
+
+/* options */
+
+.options { max-width: 520px; padding: 32px; }
+.options h1 { font-size: 14px; margin: 0 0 4px; }
+.options form { display: flex; gap: 16px; margin: 24px 0 8px; }
+.options form input { flex: 1; }
+.options ul { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid #000; }
+.options li { display: flex; padding: 8px 0; border-bottom: 1px solid #ddd; }
+.options li span { margin-right: auto; }
+.options .error { color: #000; font-weight: 700; min-height: 1.45em; }

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>Nổi Chữ · danh sách trang</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="options">
+  <h1>Danh sách trang</h1>
+  <div class="muted">Nổi Chữ chỉ chạy trên các tên miền dưới đây, kể cả tên miền con của chúng.</div>
+  <form id="add">
+    <input type="text" id="domain" placeholder="vd: mangadex.org" autocomplete="off" spellcheck="false">
+    <button type="submit">thêm</button>
+  </form>
+  <div class="error" id="error"></div>
+  <ul id="list"></ul>
+  <script src="sites.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

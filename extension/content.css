@@ -1,0 +1,55 @@
+#noi-chu-root {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483646;
+}
+
+#noi-chu-root .noi-chu-layer {
+  position: absolute;
+  overflow: visible;
+}
+
+#noi-chu-root .noi-chu-box {
+  position: absolute;
+  pointer-events: auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 0.1em 0.25em;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: transparent;
+  background: transparent;
+  cursor: text;
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}
+
+#noi-chu-root .noi-chu-text {
+  visibility: hidden;
+}
+
+#noi-chu-root .noi-chu-box:hover,
+#noi-chu-root .noi-chu-box.noi-chu-held {
+  z-index: 1;
+  color: #000;
+  background: #fff;
+  outline: 1px solid #000;
+}
+
+#noi-chu-root .noi-chu-box:hover .noi-chu-text,
+#noi-chu-root .noi-chu-box.noi-chu-held .noi-chu-text {
+  visibility: visible;
+}
+
+#noi-chu-root .noi-chu-box ::selection {
+  color: #fff;
+  background: #000;
+}
