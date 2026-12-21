@@ -36,7 +36,8 @@ trang web ──ảnh──▶ extension ──POST /ocr──▶ helper (127.0.
           ◀──lớp chữ trong suốt đè lên khung thoại──
 ```
 
-- Extension tải lại ảnh (gửi kèm Referer của trang để các CDN truyện không chặn). Nếu vẫn không tải được, nó chụp phần ảnh đang hiện trên màn hình để đọc.
+- Extension tải lại ảnh theo đúng chính sách Referer mà trang dùng cho ảnh đó (có CDN đòi Referer, có CDN lại chặn khi có Referer), sai thì thử cách còn lại. Nếu vẫn không tải được, nó chụp phần ảnh đang hiện trên màn hình để đọc.
+- Web webtoon hay cắt một chương thành nhiều ảnh nối nhau, đường cắt có khi chạy ngang khung thoại. Ảnh nào nằm sát ảnh khác thì được đọc kèm 40% ảnh trên và dưới, nên chữ ở mép ảnh không bị mất.
 - Helper gom các dòng chữ gần nhau thành một khung thoại và trả về toạ độ. Chữ ngắt dòng bằng gạch nối được nối lại.
 - Helper chỉ nghe trên `127.0.0.1` và chỉ nhận request có header `X-Noi-Chu`, nên trang web thường không gọi được nó.
 

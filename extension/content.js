@@ -106,7 +106,13 @@
         res = { fetchFailed: true };
       }
     } else if (src) {
-      res = await send({ type: "ocr-url", src });
+      res = await send({
+        type: "ocr-url",
+        src,
+        prev: neighbour(img, -1),
+        next: neighbour(img, 1),
+        policy: img.referrerPolicy || document.querySelector("meta[name=referrer]")?.content || "",
+      });
     } else {
       res = { fetchFailed: true }; // canvas-like sources: read from screen
     }
@@ -132,6 +138,20 @@
     it.data = res;
     it.crop = crop || { x: 0, y: 0, w: 1, h: 1 };
     build(img);
+  }
+
+  // The strip directly above (dir -1) or below (dir 1), if this is one piece of a cut-up page.
+  function neighbour(img, dir) {
+    const r = img.getBoundingClientRect();
+    for (const other of items.keys()) {
+      if (other === img || !other.isConnected) continue;
+      const o = other.getBoundingClientRect();
+      if (Math.abs(o.left - r.left) > 2 || Math.abs(o.width - r.width) > 2) continue;
+      const touching = dir > 0 ? Math.abs(o.top - r.bottom) < 3 : Math.abs(o.bottom - r.top) < 3;
+      const src = srcOf(other);
+      if (touching && /^https?:/.test(src)) return src;
+    }
+    return null;
   }
 
   function clipToView(r) {
@@ -168,6 +188,8 @@
       box.style.minHeight = h * 100 + "%";
       // letter height as a fraction of the image height; turned into px on layout
       box.dataset.size = ((b.size / data.h) * crop.h).toString();
+      box.dataset.width = w.toString();
+      box.dataset.longest = b.lines.reduce((x, y) => (y.length > x.length ? y : x), "");
       const text = document.createElement("span");
       text.className = "noi-chu-text";
       text.textContent = joinLines(b.lines);
@@ -203,11 +225,22 @@
     layer.style.height = r.height + "px";
     if (layer.dataset.h !== String(r.height)) {
       layer.dataset.h = r.height;
-      for (const box of layer.children) box.style.fontSize = box.dataset.size * r.height * 0.95 + "px";
+      for (const box of layer.children) box.style.fontSize = fontSize(box, r) + "px";
     }
   }
 
-  let frame = 0;
+  // As tall as the lettering, but no wider than it, so lines break where the art does.
+  const ruler = document.createElement("canvas").getContext("2d");
+  function fontSize(box, r) {
+    const byHeight = box.dataset.size * r.height * 0.95;
+    const style = getComputedStyle(box);
+    ruler.font = `${style.fontWeight} 100px ${style.fontFamily}`;
+    const at100 = ruler.measureText(box.dataset.longest).width;
+    const room = box.dataset.width * r.width - parseFloat(style.paddingLeft) * 2;
+    return at100 ? Math.min(byHeight, (room / at100) * 100 * 0.97) : byHeight;
+  }
+
+    let frame = 0;
   function schedule() {
     if (frame) return;
     frame = requestAnimationFrame(() => {
