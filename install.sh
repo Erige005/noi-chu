@@ -20,7 +20,6 @@ cat > "$PLIST" <<PLIST
   <key>ProgramArguments</key><array><string>$DIR/noi-chu-helper</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>ProcessType</key><string>Background</string>
   <key>StandardErrorPath</key><string>$DIR/helper.log</string>
 </dict>
 </plist>
