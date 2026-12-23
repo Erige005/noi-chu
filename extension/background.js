@@ -63,7 +63,22 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
   await syncScripts();
   await applyToTabs(changes.sites.oldValue || [], changes.sites.newValue || []);
 });
-chrome.tabs.onUpdated.addListener((tabId, info, tab) => { if (info.url || info.status) badge(tabId, tab.url); });
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.url || info.status) badge(tabId, tab.url);
+  if (info.status === "complete") inject(tabId, tab.url);
+});
+
+// The registered script is the normal path; this covers pages it missed.
+// content.js ignores a second copy.
+async function inject(tabId, url) {
+  if (!matchSite(hostOf(url || ""), await getSites())) return;
+  try {
+    await chrome.scripting.insertCSS({ target: { tabId }, files: ["content.css"] });
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+  } catch (e) {
+    console.error("Nổi Chữ không chèn được vào " + url + ": " + (e.message || e));
+  }
+}
 chrome.tabs.onActivated.addListener(({ tabId }) => chrome.tabs.get(tabId).then((t) => badge(tabId, t.url)).catch(() => {}));
 
 // ---- ocr --------------------------------------------------------------------
