@@ -46,7 +46,9 @@ async function checkHelper() {
   const r = await chrome.runtime.sendMessage({ type: "ping" }).catch(() => null);
   $helper.textContent = r?.ok
     ? "helper đang chạy"
-    : "helper chưa chạy. Cài bằng install.sh trong repo.";
+    : r?.running
+      ? "helper đang chạy nhưng Apple Vision không đọc được chữ. Khởi động lại máy thường hết."
+      : "helper chưa chạy. Cài bằng install.sh trong repo.";
 }
 
 render();

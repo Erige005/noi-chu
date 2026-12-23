@@ -1,6 +1,6 @@
 // Nổi Chữ helper: a tiny HTTP server on 127.0.0.1 that runs Apple Vision OCR.
 //
-//   GET  /ping  -> "ok"
+//   GET  /ping  -> "ok", or 503 when Vision itself is not working
 //   POST /ocr   (body: image bytes) -> {"w","h","blocks":[{"box":[x1,y1,x2,y2],"size","lines":[...]}]}
 //
 // Requests must carry the header "X-Noi-Chu: 1". Browsers cannot send a custom
@@ -25,16 +25,31 @@ struct Line {
     var cx: Double { x + w / 2 }
 }
 
+func textRequest() -> VNRecognizeTextRequest {
+    let req = VNRecognizeTextRequest()
+    req.recognitionLevel = .accurate
+    req.recognitionLanguages = ["en-US"]
+    req.usesLanguageCorrection = true
+    return req
+}
+
+// Vision can stop working system-wide (the Neural Engine refuses its model) while
+// this process looks fine, so the ping runs a real, tiny recognition.
+func selfTest() throws {
+    let ctx = CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+    ctx.setFillColor(gray: 1, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 32))
+    try VNImageRequestHandler(cgImage: ctx.makeImage()!).perform([textRequest()])
+}
+
 func recognize(_ data: Data) throws -> [String: Any] {
     guard let src = CGImageSourceCreateWithData(data as CFData, nil),
           let img = CGImageSourceCreateImageAtIndex(src, 0, nil)
     else { throw NSError(domain: "noi-chu", code: 415, userInfo: [NSLocalizedDescriptionKey: "not an image"]) }
     let W = Double(img.width), H = Double(img.height)
 
-    let req = VNRecognizeTextRequest()
-    req.recognitionLevel = .accurate
-    req.recognitionLanguages = ["en-US"]
-    req.usesLanguageCorrection = true
+    let req = textRequest()
     try VNImageRequestHandler(cgImage: img).perform([req])
 
     var lines: [Line] = []
@@ -123,7 +138,10 @@ func handle(_ conn: NWConnection, _ buf: Data) {
 
     switch (method, path) {
     case ("GET", "/ping"):
-        respond(conn, "200 OK", "text/plain", Data("ok".utf8))
+        work.async {
+            do { try selfTest(); respond(conn, "200 OK", "text/plain", Data("ok".utf8)) }
+            catch { respond(conn, "503 Service Unavailable", "text/plain", Data(error.localizedDescription.utf8)) }
+        }
     case ("POST", "/ocr"):
         let image = Data(body.prefix(length))
         work.async {

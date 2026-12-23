@@ -237,9 +237,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case "ping":
         try {
           const r = await fetch(HELPER + "/ping", { headers: { "X-Noi-Chu": "1" } });
-          return { ok: r.ok };
+          return { ok: r.ok, running: true };
         } catch {
-          return { ok: false };
+          return { ok: false, running: false };
         }
     }
   })().then(reply, (e) => reply({ error: String(e.message || e) }));

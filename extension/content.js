@@ -52,7 +52,7 @@
   function reset(img, src) {
     const it = items.get(img);
     it.layer?.remove();
-    Object.assign(it, { src, state: "new", blocks: [], covered: [], screen: false, retry: 0, layer: null });
+    Object.assign(it, { src, state: "new", blocks: [], covered: [], screen: false, retry: 0, tries: 0, layer: null });
   }
 
   function enqueue(img) {
@@ -125,13 +125,18 @@
       it.state = "capture";
       return readScreen(img);
     }
-    if (!res || res.error || !res.blocks) {
-      it.state = "failed";
-      return;
-    }
+    if (!res || res.error || !res.blocks) return failed(it);
     it.state = "done";
     it.blocks = toImage(res, { x: 0, y: 0, w: 1, h: 1 });
     build(img);
+  }
+
+  // The helper can fail for a while (Vision itself stops working now and then);
+  // try again later, waiting longer each time.
+  function failed(it, state = "failed") {
+    it.tries = (it.tries || 0) + 1;
+    it.state = state;
+    it.retry = Date.now() + Math.min(60000, 2000 * 2 ** (it.tries - 1));
   }
 
   // ---- reading off the screen ------------------------------------------------
@@ -197,10 +202,12 @@
     it.state = "capture";
     const after = img.getBoundingClientRect();
     // scrolled while the shot was taken, or capture refused (Chrome allows two a second)
-    if (!res || res.error || !res.blocks || Math.abs(after.top - r.top) > 2 || Math.abs(after.left - r.left) > 2) {
-      it.retry = Date.now() + 150;
+    if (!res || res.error || !res.blocks) return failed(it, "capture");
+    if (Math.abs(after.top - r.top) > 2 || Math.abs(after.left - r.left) > 2) {
+      it.retry = Date.now() + 150; // scrolled while the shot was taken
       return;
     }
+    it.tries = 0;
     const crop = { x: (vis.x - r.left) / r.width, y: (vis.y - r.top) / r.height, w: vis.w / r.width, h: vis.h / r.height };
     const cutTop = vis.y > r.top + 1, cutBottom = vis.y + vis.h < r.bottom - 1;
     const edge = (EDGE * vis.h) / r.height;
@@ -247,6 +254,11 @@
       if (touching && /^https?:/.test(src)) return src;
     }
     return null;
+  }
+
+  function near1500(img) {
+    const r = img.getBoundingClientRect();
+    return img.isConnected && r.bottom > -1500 && r.top < innerHeight + 1500;
   }
 
   function clipToView(r) {
@@ -352,6 +364,7 @@
       const now = Date.now();
       for (const [img, it] of items) {
         place(img);
+        if (it.state === "failed" && now >= it.retry && near1500(img)) enqueue(img);
         if (it.state === "capture" && now >= it.retry && now - lastScroll > SETTLE && worthReading(img)) enqueue(img);
       }
     });
