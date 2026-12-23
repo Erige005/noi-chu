@@ -191,15 +191,26 @@ async function ocrWithSeams(cur, prev, next) {
   };
 }
 
-async function capture(tab, rect, dpr) {
-  const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
-  const shot = await createImageBitmap(await (await fetch(dataUrl)).blob());
-  const k = shot.width / (rect.vw); // real pixels per css pixel (dpr and zoom)
+// Several pages on screen at once share one shot; Chrome allows two a second.
+let lastShot = null; // { key, time, bmp: Promise<ImageBitmap> }
+
+function screenshot(tab, key) {
+  if (lastShot && lastShot.key === key && Date.now() - lastShot.time < 400) return lastShot.bmp;
+  const bmp = chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 92 })
+    .then((url) => fetch(url)).then((r) => r.blob()).then(createImageBitmap);
+  bmp.catch(() => { lastShot = null; });
+  lastShot = { key, time: Date.now(), bmp };
+  return bmp;
+}
+
+async function capture(tab, rect, key) {
+  const shot = await screenshot(tab, key);
+  const k = shot.width / rect.vw; // real pixels per css pixel (dpr and zoom)
   const sx = Math.round(rect.x * k), sy = Math.round(rect.y * k);
   const sw = Math.round(rect.w * k), sh = Math.round(rect.h * k);
   const canvas = new OffscreenCanvas(sw, sh);
   canvas.getContext("2d").drawImage(shot, sx, sy, sw, sh, 0, 0, sw, sh);
-  return canvas.convertToBlob({ type: "image/png" });
+  return canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -222,7 +233,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         return helperOcr(blob);
       }
       case "ocr-capture":
-        return helperOcr(await capture(sender.tab, msg.rect, msg.dpr));
+        return helperOcr(await capture(sender.tab, msg.rect, `${sender.tab.id} ${msg.view}`));
       case "ping":
         try {
           const r = await fetch(HELPER + "/ping", { headers: { "X-Noi-Chu": "1" } });

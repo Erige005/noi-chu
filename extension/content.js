@@ -81,7 +81,14 @@
   // ---- ocr -------------------------------------------------------------------
 
   function send(msg) {
-    return chrome.runtime.sendMessage(msg).catch((e) => ({ error: String(e) }));
+    // After the extension is reloaded, this copy can no longer reach it; the new copy takes over.
+    if (!chrome.runtime?.id) return stop(), Promise.resolve({ error: "reloaded" });
+    try {
+      return chrome.runtime.sendMessage(msg).catch((e) => ({ error: String(e) }));
+    } catch (e) {
+      stop();
+      return Promise.resolve({ error: String(e) });
+    }
   }
 
   async function read(img) {
@@ -132,6 +139,10 @@
   // into view. A bubble cut by the window edge is left for a later screenful.
 
   const EDGE = 0.12; // share of a screenful near a cut edge that does not count as read
+  const SETTLE = 120; // ms without scrolling before a screenful is read
+
+  // A shot is shared only by reads at the same scroll position, started together.
+  let shots = 0;
 
   function onScreen(img) {
     const r = img.getBoundingClientRect();
@@ -179,14 +190,15 @@
     root.style.visibility = "hidden";
     await new Promise(requestAnimationFrame);
     const { r, vis } = before;
-    const res = await send({ type: "ocr-capture", rect: { ...vis, vw: innerWidth }, dpr: devicePixelRatio });
+    const view = [scrollX, scrollY, innerWidth, innerHeight, shots].join(" ");
+    const res = await send({ type: "ocr-capture", rect: { ...vis, vw: innerWidth }, view });
     root.style.visibility = "";
     if (srcOf(img) !== src) return;
     it.state = "capture";
     const after = img.getBoundingClientRect();
     // scrolled while the shot was taken, or capture refused (Chrome allows two a second)
     if (!res || res.error || !res.blocks || Math.abs(after.top - r.top) > 2 || Math.abs(after.left - r.left) > 2) {
-      it.retry = Date.now() + 600;
+      it.retry = Date.now() + 150;
       return;
     }
     const crop = { x: (vis.x - r.left) / r.width, y: (vis.y - r.top) / r.height, w: vis.w / r.width, h: vis.h / r.height };
@@ -323,20 +335,30 @@
   }
 
     let frame = 0;
+  let lastScroll = 0, settle = 0;
+  function onScroll() {
+    lastScroll = Date.now();
+    shots++;
+    clearTimeout(settle);
+    settle = setTimeout(schedule, SETTLE + 10);
+    schedule();
+  }
+
   function schedule() {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
+      if (!chrome.runtime?.id) return stop();
       const now = Date.now();
       for (const [img, it] of items) {
         place(img);
-        if (it.state === "capture" && now >= it.retry && worthReading(img)) enqueue(img);
+        if (it.state === "capture" && now >= it.retry && now - lastScroll > SETTLE && worthReading(img)) enqueue(img);
       }
     });
   }
 
-  addEventListener("scroll", schedule, { capture: true, passive: true });
-  addEventListener("resize", schedule);
+  addEventListener("scroll", onScroll, { capture: true, passive: true });
+  addEventListener("resize", onScroll);
   const tick = setInterval(schedule, 400); // readers that slide pages around without scrolling
 
   // Keep clicks on text for selecting, not for the reader's page turn.
@@ -384,18 +406,22 @@
   document.querySelectorAll("img").forEach(track);
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg.type !== "off") return;
+    if (msg.type === "off") stop();
+  });
+
+  function stop() {
     mo.disconnect();
     near.disconnect();
     resized.disconnect();
     clearInterval(tick);
-    removeEventListener("scroll", schedule, { capture: true });
-    removeEventListener("resize", schedule);
+    clearTimeout(settle);
+    removeEventListener("scroll", onScroll, { capture: true });
+    removeEventListener("resize", onScroll);
     document.removeEventListener("selectionchange", onSelection);
     document.removeEventListener("copy", onCopy, true);
     root.remove();
     items.clear();
     queue.length = 0;
     window.__noiChu = false;
-  });
+  }
 })();
