@@ -10,7 +10,7 @@
   root.id = "noi-chu-root";
   document.documentElement.append(root);
 
-  const items = new Map(); // img -> { src, state, data, crop, layer }
+  const items = new Map(); // img -> { src, state, blocks, covered, screen, retry, layer }
   const queue = [];
   let running = 0;
 
@@ -20,13 +20,6 @@
     for (const e of entries) if (e.isIntersecting) want(e.target);
   }, { rootMargin: "1500px 0px" });
 
-  // Images we could not download are read off the screen, so wait until they are in view.
-  const inView = new IntersectionObserver((entries) => {
-    for (const e of entries) {
-      const it = items.get(e.target);
-      if (e.isIntersecting && it?.state === "capture") enqueue(e.target);
-    }
-  }, { threshold: [0.6, 0.95] });
 
   const resized = new ResizeObserver(() => schedule());
 
@@ -34,7 +27,6 @@
     if (items.has(img)) return;
     items.set(img, { src: "", state: "new" });
     near.observe(img);
-    inView.observe(img);
     resized.observe(img);
   }
 
@@ -60,7 +52,7 @@
   function reset(img, src) {
     const it = items.get(img);
     it.layer?.remove();
-    Object.assign(it, { src, state: "new", data: null, crop: null, layer: null });
+    Object.assign(it, { src, state: "new", blocks: [], covered: [], screen: false, retry: 0, layer: null });
   }
 
   function enqueue(img) {
@@ -94,11 +86,14 @@
 
   async function read(img) {
     const it = items.get(img);
+    if (it.screen) return readScreen(img);
     const src = it.src;
     it.state = "busy";
-    let res, crop = null;
+    let res;
 
-    if (src.startsWith("blob:") || src.startsWith("data:")) {
+    if (src.startsWith("data:image/svg")) {
+      res = { fetchFailed: true }; // a blank placeholder; the page draws the real page elsewhere
+    } else if (src.startsWith("blob:") || src.startsWith("data:")) {
       try {
         const blob = await (await fetch(src)).blob();
         res = await send({ type: "ocr-data", data: await asDataUrl(blob) });
@@ -117,27 +112,115 @@
       res = { fetchFailed: true }; // canvas-like sources: read from screen
     }
 
-    if (res?.fetchFailed) {
-      const r = img.getBoundingClientRect();
-      const vis = clipToView(r);
-      if (!vis || vis.w * vis.h < r.width * r.height * 0.6) { it.state = "capture"; return; }
-      root.style.visibility = "hidden";
-      await new Promise(requestAnimationFrame);
-      res = await send({ type: "ocr-capture", rect: { ...vis, vw: innerWidth }, dpr: devicePixelRatio });
-      root.style.visibility = "";
-      // the crop, as a fraction of the displayed image
-      crop = { x: (vis.x - r.left) / r.width, y: (vis.y - r.top) / r.height, w: vis.w / r.width, h: vis.h / r.height };
-    }
-
     if (srcOf(img) !== src) return; // the reader swapped the page meanwhile
+    if (res?.fetchFailed) {
+      it.screen = true;
+      it.state = "capture";
+      return readScreen(img);
+    }
     if (!res || res.error || !res.blocks) {
       it.state = "failed";
       return;
     }
     it.state = "done";
-    it.data = res;
-    it.crop = crop || { x: 0, y: 0, w: 1, h: 1 };
+    it.blocks = toImage(res, { x: 0, y: 0, w: 1, h: 1 });
     build(img);
+  }
+
+  // ---- reading off the screen ------------------------------------------------
+  // Pages taller than the window are read one screenful at a time as they scroll
+  // into view. A bubble cut by the window edge is left for a later screenful.
+
+  const EDGE = 0.12; // share of a screenful near a cut edge that does not count as read
+
+  function onScreen(img) {
+    const r = img.getBoundingClientRect();
+    const vis = trimCovered(img, clipToView(r));
+    if (!vis || vis.w < r.width * 0.6) return null;
+    if (vis.h < Math.min(r.height, innerHeight) * 0.6) return null;
+    return { r, vis };
+  }
+
+  // Leave out bars the page keeps on top of the reader (a sticky header, a toolbar).
+  function trimCovered(img, vis) {
+    if (!vis) return null;
+    const page = img.parentElement || img;
+    const ours = (y) => {
+      const el = document.elementFromPoint(vis.x + vis.w / 2, y);
+      return !el || el === img || page.contains(el) || root.contains(el);
+    };
+    let top = vis.y, bottom = vis.y + vis.h;
+    while (top < bottom && !ours(top + 1)) top += 8;
+    while (bottom > top && !ours(bottom - 1)) bottom -= 8;
+    return bottom - top > 0 ? { x: vis.x, y: top, w: vis.w, h: bottom - top } : null;
+  }
+
+  function unread(it, a, b) {
+    let left = b - a;
+    for (const [c, d] of it.covered) left -= Math.max(0, Math.min(b, d) - Math.max(a, c));
+    return left;
+  }
+
+  function worthReading(img) {
+    const it = items.get(img);
+    const s = onScreen(img);
+    if (!s) return false;
+    const a = (s.vis.y - s.r.top) / s.r.height, b = a + s.vis.h / s.r.height;
+    return unread(it, a, b) * s.r.height > s.vis.h * 0.25;
+  }
+
+  async function readScreen(img) {
+    const it = items.get(img);
+    const src = it.src;
+    it.state = "capture";
+    const before = onScreen(img);
+    if (!before || !worthReading(img)) return;
+    it.state = "busy";
+    root.style.visibility = "hidden";
+    await new Promise(requestAnimationFrame);
+    const { r, vis } = before;
+    const res = await send({ type: "ocr-capture", rect: { ...vis, vw: innerWidth }, dpr: devicePixelRatio });
+    root.style.visibility = "";
+    if (srcOf(img) !== src) return;
+    it.state = "capture";
+    const after = img.getBoundingClientRect();
+    // scrolled while the shot was taken, or capture refused (Chrome allows two a second)
+    if (!res || res.error || !res.blocks || Math.abs(after.top - r.top) > 2 || Math.abs(after.left - r.left) > 2) {
+      it.retry = Date.now() + 600;
+      return;
+    }
+    const crop = { x: (vis.x - r.left) / r.width, y: (vis.y - r.top) / r.height, w: vis.w / r.width, h: vis.h / r.height };
+    const cutTop = vis.y > r.top + 1, cutBottom = vis.y + vis.h < r.bottom - 1;
+    const edge = (EDGE * vis.h) / r.height;
+    const fresh = toImage(res, crop).filter((b) =>
+      !(cutTop && b.y < crop.y + 0.01 * crop.h) &&
+      !(cutBottom && b.y + b.h > crop.y + 0.99 * crop.h) &&
+      !it.blocks.some((o) => overlap(o, b) > 0.3));
+    it.blocks.push(...fresh);
+    it.covered.push([crop.y + (cutTop ? edge : 0), crop.y + crop.h - (cutBottom ? edge : 0)]);
+    build(img);
+  }
+
+  // Shared area as a share of the smaller box.
+  function overlap(a, b) {
+    const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    return w > 0 && h > 0 ? (w * h) / Math.min(a.w * a.h, b.w * b.h) : 0;
+  }
+
+  // OCR boxes, in pixels of what was read, to fractions of the displayed image.
+  function toImage(data, crop) {
+    return data.blocks.map((b) => {
+      const [x1, y1, x2, y2] = b.box;
+      return {
+        x: crop.x + (x1 / data.w) * crop.w,
+        y: crop.y + (y1 / data.h) * crop.h,
+        w: ((x2 - x1) / data.w) * crop.w,
+        h: ((y2 - y1) / data.h) * crop.h,
+        size: (b.size / data.h) * crop.h,
+        lines: b.lines,
+      };
+    });
   }
 
   // The strip directly above (dir -1) or below (dir 1), if this is one piece of a cut-up page.
@@ -173,22 +256,19 @@
 
   function build(img) {
     const it = items.get(img);
-    const { data, crop } = it;
+    it.layer?.remove();
     const layer = document.createElement("div");
     layer.className = "noi-chu-layer";
-    for (const b of data.blocks) {
-      const [x1, y1, x2, y2] = b.box;
+    for (const b of it.blocks) {
       const box = document.createElement("div");
       box.className = "noi-chu-box";
-      const left = crop.x + (x1 / data.w) * crop.w, top = crop.y + (y1 / data.h) * crop.h;
-      const w = ((x2 - x1) / data.w) * crop.w, h = ((y2 - y1) / data.h) * crop.h;
-      box.style.left = left * 100 + "%";
-      box.style.top = top * 100 + "%";
-      box.style.minWidth = w * 100 + "%";
-      box.style.minHeight = h * 100 + "%";
+      box.style.left = b.x * 100 + "%";
+      box.style.top = b.y * 100 + "%";
+      box.style.minWidth = b.w * 100 + "%";
+      box.style.minHeight = b.h * 100 + "%";
       // letter height as a fraction of the image height; turned into px on layout
-      box.dataset.size = ((b.size / data.h) * crop.h).toString();
-      box.dataset.width = w.toString();
+      box.dataset.size = b.size.toString();
+      box.dataset.width = b.w.toString();
       box.dataset.longest = b.lines.reduce((x, y) => (y.length > x.length ? y : x), "");
       for (const line of b.lines) {
         const text = document.createElement("span");
@@ -247,7 +327,11 @@
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      for (const img of items.keys()) place(img);
+      const now = Date.now();
+      for (const [img, it] of items) {
+        place(img);
+        if (it.state === "capture" && now >= it.retry && worthReading(img)) enqueue(img);
+      }
     });
   }
 
@@ -303,7 +387,6 @@
     if (msg.type !== "off") return;
     mo.disconnect();
     near.disconnect();
-    inView.disconnect();
     resized.disconnect();
     clearInterval(tick);
     removeEventListener("scroll", schedule, { capture: true });
