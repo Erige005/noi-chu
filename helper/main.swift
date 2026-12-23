@@ -15,7 +15,26 @@ import Vision
 
 let port: UInt16 = 47853
 let maxBody = 40 * 1024 * 1024
-let work = DispatchQueue(label: "ocr", qos: .userInitiated, attributes: .concurrent)
+// One recognition at a time: several at once can hang Vision on the Neural Engine.
+// Each takes a fraction of a second, so the queue stays short.
+let work = DispatchQueue(label: "ocr", qos: .userInitiated)
+
+// If Vision hangs anyway, quit; launchd starts a fresh helper.
+var busySince: Date?
+func guarded<T>(_ body: () throws -> T) rethrows -> T {
+    busySince = Date()
+    defer { busySince = nil }
+    return try body()
+}
+let watchdog = DispatchSource.makeTimerSource(queue: .global())
+watchdog.schedule(deadline: .now() + 5, repeating: 5)
+watchdog.setEventHandler {
+    if let t = busySince, Date().timeIntervalSince(t) > 20 {
+        FileHandle.standardError.write(Data("vision hung, restarting\n".utf8))
+        exit(2)
+    }
+}
+watchdog.resume()
 
 // MARK: - OCR
 
@@ -139,13 +158,13 @@ func handle(_ conn: NWConnection, _ buf: Data) {
     switch (method, path) {
     case ("GET", "/ping"):
         work.async {
-            do { try selfTest(); respond(conn, "200 OK", "text/plain", Data("ok".utf8)) }
+            do { try guarded(selfTest); respond(conn, "200 OK", "text/plain", Data("ok".utf8)) }
             catch { respond(conn, "503 Service Unavailable", "text/plain", Data(error.localizedDescription.utf8)) }
         }
     case ("POST", "/ocr"):
         let image = Data(body.prefix(length))
         work.async {
-            do { respond(conn, "200 OK", "application/json", json(try recognize(image))) }
+            do { respond(conn, "200 OK", "application/json", json(try guarded { try recognize(image) })) }
             catch { respond(conn, "422 Unprocessable", "application/json", json(["error": error.localizedDescription])) }
         }
     default:
