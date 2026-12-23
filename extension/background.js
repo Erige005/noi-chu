@@ -9,7 +9,14 @@ function hostOf(url) {
   return /^https?:\/\//.test(url) ? normalizeDomain(url) : "";
 }
 
-async function syncScripts() {
+// Calls can overlap (startup, install, a list change); run them one at a time.
+let syncing = Promise.resolve();
+function syncScripts() {
+  syncing = syncing.then(registerScripts, registerScripts);
+  return syncing;
+}
+
+async function registerScripts() {
   const sites = await getSites();
   const old = await chrome.scripting.getRegisteredContentScripts({ ids: [SCRIPT_ID] });
   if (old.length) await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] });
@@ -47,8 +54,10 @@ async function badge(tabId, url) {
   chrome.action.setBadgeBackgroundColor({ tabId, color: "#000" }).catch(() => {});
 }
 
+// Registered scripts can be dropped when the extension is reloaded, updated or
+// switched off and on, so register them again every time the worker starts.
+syncScripts();
 chrome.runtime.onInstalled.addListener(syncScripts);
-chrome.runtime.onStartup.addListener(syncScripts);
 chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== "sync" || !changes.sites) return;
   await syncScripts();
