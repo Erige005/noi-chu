@@ -29,9 +29,11 @@ document.getElementById("add").addEventListener("submit", async (e) => {
     $error.textContent = "Tên miền không hợp lệ.";
     return;
   }
+  const asking = askAccess(d);
   $error.textContent = "";
   $domain.value = "";
   await setSites([...(await getSites()), d]);
+  await asking;
 });
 
 chrome.storage.onChanged.addListener((changes, area) => { if (area === "sync" && changes.sites) render(); });

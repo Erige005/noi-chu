@@ -23,7 +23,7 @@ async function registerScripts() {
   if (!sites.length) return;
   await chrome.scripting.registerContentScripts([{
     id: SCRIPT_ID,
-    matches: sites.flatMap((d) => [`*://${d}/*`, `*://*.${d}/*`]),
+    matches: sites.flatMap(originsFor),
     js: ["content.js"],
     css: ["content.css"],
     runAt: "document_idle",

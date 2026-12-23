@@ -21,6 +21,15 @@ async function setSites(sites) {
   await chrome.storage.sync.set({ sites: [...new Set(sites)].sort() });
 }
 
+function originsFor(domain) {
+  return [`*://${domain}/*`, `*://*.${domain}/*`];
+}
+
+// Chrome can withhold site access ("On click"). Asking must happen inside the click.
+function askAccess(domain) {
+  return chrome.permissions.request({ origins: originsFor(domain) });
+}
+
 function matchSite(host, sites) {
   return sites.find((d) => host === d || host.endsWith("." + d)) || null;
 }

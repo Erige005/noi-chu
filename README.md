@@ -25,7 +25,8 @@ Sau đó nạp extension:
 
 ## Dùng
 
-- Vào trang đọc truyện, bấm icon **N** → **bật trên trang này**. Lần sau vào lại tên miền đó sẽ tự bật (icon có chữ `on`).
+- Vào trang đọc truyện, bấm icon **N** → **bật trên trang này**, rồi đồng ý khi Chrome hỏi quyền. Lần sau vào lại tên miền đó sẽ tự bật (icon có chữ `on`).
+- Nếu popup ghi "Chrome chưa cho chạy trên trang này" (thường do Site access của extension đang là *On click*), bấm **cho phép**.
 - Danh sách tên miền sửa tay được ở **danh sách trang** (trong popup, hoặc trang tuỳ chọn của extension). Tên miền con cũng được tính: thêm `mangadex.org` là chạy cả trên `www.mangadex.org`.
 - Ảnh đủ lớn (cạnh ngắn ≥ 300px) sẽ tự được đọc khi cuộn tới gần. Di chuột vào khung thoại để hiện chữ. Đang bôi đen thì khung giữ nguyên dù chuột đã rời đi.
 
